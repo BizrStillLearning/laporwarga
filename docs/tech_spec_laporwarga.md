@@ -4,8 +4,8 @@
 **Produk:** LaporWarga — *Lapor, Pantau, Tuntas.*  
 **Kompetisi:** TECHCOMFEST 2027 · Web Application Competition  
 **Sub-tema:** Smart Governance & Public Service · SDG 16  
-**Versi:** 1.0 — Final untuk pengembangan MVP  
-**Tanggal:** 12 Desember 2026  
+**Versi:** 2.0 — Final MVP (Next.js + TypeScript + Prisma + Supabase)  
+**Tanggal:** 13 Desember 2026  
 **Status:** Acuan teknis resmi implementasi kode dan *deployment* MVP.
 
 ---
@@ -16,9 +16,9 @@ Dokumen ini menetapkan rancangan teknis **LaporWarga** sebagai panduan implement
 
 ### Prinsip teknis pengembangan
 
-1. **Monolit modular (*monorepo*).** Satu aplikasi Laravel + Inertia.js + React dalam satu repositori GitHub agar mematuhi ketentuan *monorepo* rulebook, mempercepat *sprint*, dan meminimalkan *bug* integrasi.
-2. **Aturan bisnis terpusat.** Seluruh transisi status, perhitungan SLA, dan validasi bukti penyelesaian dikunci di lapisan *Service* (`StatusService`), bukan tersebar di *Controller*.
-3. **Privasi bawaan (*privacy by design*).** Data publik dikirim melalui *Resource* khusus yang menyaring data pribadi, membulatkan koordinat, dan membuang metadata EXIF foto sejak proses unggah.
+1. **Full-stack monorepo dalam satu bahasa (TypeScript).** Next.js App Router menyatukan *frontend* React dan *backend* Route Handlers dalam satu repositori GitHub sehingga mematuhi ketentuan *monorepo* rulebook, bebas masalah CORS, dan cepat di-*deploy*.
+2. **Aturan bisnis terpusat.** Seluruh transisi status, perhitungan SLA, dan validasi bukti penyelesaian dikunci di lapisan *Service* (`src/services/status.service.ts`), bukan tersebar di *route handler*.
+3. **Privasi bawaan (*privacy by design*).** Data publik wajib melewati *serializer* khusus (`serializePublicLaporan`) yang menyaring data pribadi, membulatkan koordinat, dan membuang metadata EXIF foto dengan `sharp` sebelum diunggah ke Supabase Storage.
 4. **Tanpa *template* jadi.** Seluruh komponen UI dibangun mandiri dengan Tailwind CSS mengacu pada `Design-System.md`, bukan menyalin *template* admin atau *website builder*.
 
 ---
@@ -27,7 +27,7 @@ Dokumen ini menetapkan rancangan teknis **LaporWarga** sebagai panduan implement
 
 ### 1.1 Gambaran arsitektur
 
-LaporWarga berjalan sebagai satu aplikasi web monolit. Setiap permintaan melewati rantai yang seragam: **Middleware** (autentikasi, RBAC, pembatas laju) $\rightarrow$ **Controller** (validasi *Form Request*) $\rightarrow$ **Service** (logika bisnis & transaksi database) $\rightarrow$ **Model Eloquent** (akses database & *append-only log*).
+LaporWarga berjalan sebagai aplikasi monolit *full-stack* di atas Next.js App Router. Permintaan masuk melalui **Next.js Middleware & Auth Guard** (sesi HTTP-only cookie, RBAC, pembatas laju) $\rightarrow$ **Route Handlers / Server Components** (validasi skema Zod) $\rightarrow$ **Service Layer** (logika bisnis & transaksi Prisma) $\rightarrow$ **Prisma ORM & Serializer** (akses PostgreSQL Supabase & penyaringan data publik).
 
 ```mermaid
 flowchart TB
@@ -37,24 +37,24 @@ flowchart TB
         P["Publik (Tanpa Login)<br/>(Peta, Statistik, Lacak Tiket)"]
     end
 
-    subgraph App["Aplikasi LaporWarga (Laravel 11 + Inertia.js + React — Monorepo)"]
-        MW["Middleware<br/>(Auth, EnsureRole, Rate Limit)"]
-        CTRL["Controller & FormRequest<br/>(Validasi Input & Respon Inertia/JSON)"]
+    subgraph App["Aplikasi LaporWarga (Next.js App Router + TypeScript — Monorepo)"]
+        MW["Middleware & Auth Guard<br/>(HTTP-only Session, RBAC, Rate Limit)"]
+        CTRL["Pages & API Route Handlers<br/>(Validasi Zod & Respon Server/JSON)"]
         SVC["Service Layer<br/>(ReportService, StatusService, DuplicateService)"]
-        MDL["Model Eloquent & Resource<br/>(Data Relasional, Log Permanen, PublicLaporanResource)"]
-        MW --> CTRL --> SVC --> MDL
+        ORM["Prisma ORM & Serializer<br/>(Relasional, Append-Only Log, PublicSerializer)"]
+        MW --> CTRL --> SVC --> ORM
     end
 
-    subgraph Storage["Penyimpanan & Layanan"]
-        DB[("Database<br/>MySQL 8 / PostgreSQL")]
-        FS[("Penyimpanan Foto<br/>Disk Lokal Persisten / S3")]
+    subgraph Cloud["Layanan Cloud & Peta"]
+        DB[("Supabase PostgreSQL<br/>(Database Utama)")]
+        FS[("Supabase Storage<br/>(Bucket Foto Publik)")]
         MAP["Peta<br/>Leaflet + OpenStreetMap"]
     end
 
     W --> MW
     PA --> MW
     P --> MW
-    MDL --> DB
+    ORM --> DB
     SVC --> FS
     App --> MAP
 ```
@@ -63,71 +63,75 @@ flowchart TB
 
 | Komponen | Pilihan | Alasan pemilihan |
 |---|---|---|
-| **Backend** | Laravel 11 (PHP 8.3) | Autentikasi sesi, validasi, ORM, *rate limiting*, dan migrasi bawaan mempercepat pengembangan MVP. |
-| **Frontend** | React + Inertia.js | Pengalaman seperti SPA tanpa perlu membangun *REST API* terpisah dan tanpa kerumitan CORS. |
+| **Framework Full-Stack** | Next.js 15 (App Router) + TypeScript | Satu bahasa (*end-to-end type safety*), otomatis *monorepo*, dan *deploy* instan ke Vercel. |
 | **Styling** | Tailwind CSS | Memudahkan implementasi token warna, tipografi, dan *grid* dari `Design-System.md` secara orisinal. |
-| **Database** | MySQL 8 atau PostgreSQL | Relasional, mendukung transaksi ACID, dan mudah di-*hosting*. |
-| **Peta** | Leaflet + OpenStreetMap | Gratis, ringan, dan tidak memerlukan *API key* berbayar. |
-| **Grafik** | Recharts atau Chart.js | Ringan untuk visualisasi statistik kategori dan status di Dashboard Publik. |
-| **Pemrosesan Foto** | Kompresi sisi klien + Intervention Image (server) | Memperkecil ukuran unggahan (lebar maks. 1600 px) sekaligus membuang metadata EXIF di server. |
-| **Pengujian** | Pest / PHPUnit | Menguji transisi status, hak akses peran, dan keamanan respons API publik. |
+| **Database & Storage** | Supabase (PostgreSQL + Storage) | Database relasional terkelola dan penyimpanan objek persisten agar foto tidak hilang di lingkungan *serverless*. |
+| **ORM & Validasi** | Prisma ORM + Zod | Skema database terstruktur, transaksi ACID, dan validasi input sisi server yang ketat. |
+| **Autentikasi** | Sesi JWT dalam HTTP-only Cookie (`jose` + `bcryptjs`) | Ringan, stabil, dan mudah dikustomisasi untuk RBAC 3 peran (`warga`, `petugas`, `admin`) serta `instansiId`. |
+| **Pemrosesan Foto** | `sharp` (server) + kompresi klien | Memperkecil ukuran unggahan (lebar maks. 1600 px) sekaligus membuang metadata EXIF di server sebelum masuk Supabase Storage. |
+| **Peta & Grafik** | Leaflet (`react-leaflet`, `ssr: false`) + Recharts | Peta gratis tanpa *API key* berbayar dan grafik responsif untuk Dashboard Publik. |
+| **Hosting** | Vercel (HTTPS otomatis) | Aktif 24 jam tanpa *cold start* panjang, terintegrasi langsung dengan GitHub. |
+| **Pengujian** | Vitest | Menguji `StatusService`, generator tiket, Haversine, dan *serializer* privasi publik. |
 
 ---
 
 ## 2. Struktur Monorepo
 
-Seluruh kode *backend*, *frontend*, dokumentasi, dan pengujian berada dalam satu repositori GitHub.
+Seluruh kode *frontend*, *backend*, skema Prisma, dokumentasi, dan pengujian berada dalam satu repositori GitHub.
 
 ```text
 laporwarga/
-├── app/
-│   ├── Http/
-│   │   ├── Controllers/
-│   │   │   ├── PublicController.php       # Beranda, Lacak, Detail Publik, Dashboard
-│   │   │   ├── LaporanController.php      # Wizard Lapor, Laporan Saya, Dukung
-│   │   │   ├── Admin/
-│   │   │   │   └── AntreanController.php  # Antrean, Verifikasi, Tolak
-│   │   │   └── Petugas/
-│   │   │       └── TugasController.php    # Daftar Tugas, Diproses, Selesai
-│   │   ├── Middleware/
-│   │   │   └── EnsureRole.php             # RBAC (warga, petugas, admin)
-│   │   ├── Requests/                      # StoreLaporanRequest, VerifikasiRequest, dll.
-│   │   └── Resources/
-│   │       └── PublicLaporanResource.php  # Penyaring data publik & anonimitas
-│   ├── Models/                            # User, Instansi, Kategori, Laporan, LaporanMedia, StatusLog, Dukungan
-│   └── Services/
-│       ├── ReportService.php              # Buat laporan, tiket unik, hapus EXIF
-│       ├── StatusService.php              # State machine status, SLA, append-only log
-│       └── DuplicateService.php           # Pencarian Haversine radius 50m
-├── database/
-│   ├── migrations/
-│   └── seeders/
-│       └── DemoSeeder.php                 # Master data, 3 akun demo, 40-60 laporan simulasi
+├── CLAUDE.md                          # Panduan ringkas proyek untuk AI coding assistant
 ├── docs/
 │   ├── PRD_LaporWarga_Final.md
 │   ├── Design-System.md
 │   ├── Tech-Spec.md
 │   └── Execution-Plan.md
-├── resources/js/
-│   ├── Components/                        # Komponen kustom (Button, Badge, Card, MapPicker, Timeline, dll.)
-│   ├── Layouts/                           # PublicLayout, OperationalLayout (Sidebar)
-│   ├── Lib/                               # Kompresi gambar klien, format tanggal
-│   └── Pages/
-│       ├── Public/                        # Beranda, Lacak, Detail, Dashboard
-│       ├── Warga/                         # Lapor (Wizard 3 langkah), Konfirmasi, LaporanSaya
-│       ├── Admin/                         # Antrean, DetailVerifikasi
-│       └── Petugas/                       # DaftarTugas, DetailTugas
-├── routes/
-│   └── web.php
+├── prisma/
+│   ├── schema.prisma                  # Skema 7 tabel + relasi + indeks
+│   └── seed.ts                        # DemoSeeder: master data, 3 akun demo, 40-60 laporan simulasi
+├── src/
+│   ├── app/
+│   │   ├── (public)/                  # Beranda (/), Lacak (/lacak), Detail (/laporan/[tiket]), Dashboard (/dashboard)
+│   │   ├── (auth)/                    # Masuk (/masuk), Daftar (/daftar)
+│   │   ├── (warga)/                   # Lapor (/lapor), Konfirmasi (/laporan/[tiket]/konfirmasi), Laporan Saya (/laporan-saya)
+│   │   ├── (admin)/admin/             # Antrean (/admin/antrean), Detail Verifikasi (/admin/laporan/[id])
+│   │   ├── (petugas)/petugas/         # Daftar Tugas (/petugas/tugas), Detail Tugas (/petugas/tugas/[id])
+│   │   ├── api/
+│   │   │   ├── auth/                  # register, login, logout, me
+│   │   │   ├── publik/                # peta, statistik, laporan/[tiket]
+│   │   │   ├── laporan/               # create, serupa, [id]/dukung
+│   │   │   ├── admin/laporan/[id]/    # verifikasi, tolak
+│   │   │   └── petugas/laporan/[id]/  # proses, selesai
+│   │   ├── forbidden.tsx              # Halaman 403
+│   │   ├── not-found.tsx              # Halaman 404
+│   │   └── error.tsx                  # Halaman 500
+│   ├── components/
+│   │   ├── ui/                        # Button, StatusBadge, PriorityBadge, Card, FormField, Toast, EmptyState, Skeleton, ConfirmDialog
+│   │   ├── layout/                    # PublicHeader, OperationalSidebar
+│   │   └── features/                  # MapPicker, PublicMap, PhotoUploader, ReportTimeline, DashboardCharts
+│   ├── lib/
+│   │   ├── prisma.ts                  # Singleton PrismaClient
+│   │   ├── supabase.ts                # Client Supabase Storage (server-side service role)
+│   │   ├── auth.ts                    # Sign/verify HTTP-only cookie, requireRole()
+│   │   ├── rate-limit.ts              # Pembatas laju login (5x/menit/IP)
+│   │   ├── image.ts                   # Validasi MIME, resize & strip EXIF via sharp
+│   │   └── serializers/
+│   │       └── public-laporan.ts      # Penyaring ketat data publik & anonimitas
+│   └── services/
+│       ├── report.service.ts          # Buat laporan, tiket unik, batas 10/hari, upload foto
+│       ├── status.service.ts          # State machine status, SLA, append-only log
+│       └── duplicate.service.ts       # Pencarian Haversine radius 50m (30 hari terakhir)
 ├── tests/
-│   ├── Unit/
-│   └── Feature/
+│   └── status.service.test.ts
+├── next.config.ts
+├── tailwind.config.ts
 └── README.md
 ```
 
 ---
 
-## 3. Desain Database
+## 3. Desain Database (PostgreSQL — Supabase)
 
 ### 3.1 Entity Relationship Diagram (ERD)
 
@@ -145,33 +149,33 @@ erDiagram
     laporan ||--o{ dukungan : "didukung"
 
     users {
-        bigint id PK
+        int id PK
         string nama
         string email UK
-        string password
+        string password_hash
         enum peran "warga, petugas, admin"
-        bigint instansi_id FK "nullable, wajib utk petugas"
+        int instansi_id FK "nullable, wajib utk petugas"
         timestamp created_at
     }
 
     instansi {
-        bigint id PK
+        int id PK
         string nama
         string wilayah
     }
 
     kategori {
-        bigint id PK
+        int id PK
         string nama
-        bigint instansi_id FK "instansi default"
+        int instansi_id FK "instansi default"
     }
 
     laporan {
-        bigint id PK
+        int id PK
         string tiket UK
-        bigint user_id FK
-        bigint kategori_id FK
-        bigint instansi_id FK "nullable saat baru"
+        int user_id FK
+        int kategori_id FK
+        int instansi_id FK "nullable saat baru"
         string judul
         text deskripsi
         decimal lat
@@ -187,17 +191,17 @@ erDiagram
     }
 
     laporan_media {
-        bigint id PK
-        bigint laporan_id FK
-        string path
+        int id PK
+        int laporan_id FK
+        string url
         enum jenis "awal, bukti"
         timestamp created_at
     }
 
     status_log {
-        bigint id PK
-        bigint laporan_id FK
-        bigint user_id FK
+        int id PK
+        int laporan_id FK
+        int user_id FK
         string status_dari "nullable saat baru"
         string status_ke
         text catatan "nullable"
@@ -205,9 +209,9 @@ erDiagram
     }
 
     dukungan {
-        bigint id PK
-        bigint laporan_id FK
-        bigint user_id FK
+        int id PK
+        int laporan_id FK
+        int user_id FK
         timestamp created_at
     }
 ```
@@ -216,53 +220,52 @@ erDiagram
 
 | Tabel | Kolom kunci & tipe | Indeks & aturan integritas |
 |---|---|---|
-| `users` | `id`, `nama` (60), `email` (unique), `password` (hash), `peran` (`warga`, `petugas`, `admin`), `instansi_id` (nullable FK) | `email` unik. Akun `petugas` wajib memiliki `instansi_id`. |
-| `instansi` | `id`, `nama`, `wilayah` | Diisi via `DemoSeeder` (4 instansi generik, tanpa nama instansi asli). |
+| `users` | `id`, `nama` (60), `email` (unique), `password_hash`, `peran` (`warga`, `petugas`, `admin`), `instansi_id` (nullable FK) | `email` unik. Akun `petugas` wajib memiliki `instansi_id`. |
+| `instansi` | `id`, `nama`, `wilayah` | Diisi via `prisma/seed.ts` (4 instansi generik, tanpa nama instansi asli). |
 | `kategori` | `id`, `nama`, `instansi_id` (FK) | `instansi_id` menentukan instansi *default* saat Admin memverifikasi. |
-| `laporan` | `id`, `tiket` (unique), `user_id`, `kategori_id`, `instansi_id` (nullable), `judul` (100), `deskripsi` (text), `lat` (10,7), `lng` (10,7), `alamat` (200, nullable), `status`, `prioritas` (nullable), `is_anonim` (boolean), `verified_at`, `sla_tenggat`, `selesai_at` | Index pada `tiket` (unique), `status`, `kategori_id`, `sla_tenggat`, dan komposit `(lat, lng)`. |
-| `laporan_media` | `id`, `laporan_id` (FK), `path`, `jenis` (`awal`, `bukti`) | Minimal 1 foto `awal` saat buat laporan; minimal 1 foto `bukti` saat status menjadi `selesai`. |
-| `status_log` | `id`, `laporan_id` (FK), `user_id` (FK), `status_dari` (nullable), `status_ke`, `catatan` (nullable), `created_at` | *Append-only*: tidak memakai `updated_at`. Model menolak metode `update()` dan `delete()`. |
+| `laporan` | `id`, `tiket` (unique), `user_id`, `kategori_id`, `instansi_id` (nullable), `judul` (100), `deskripsi`, `lat` (Decimal 10,7), `lng` (Decimal 10,7), `alamat` (200, nullable), `status`, `prioritas` (nullable), `is_anonim`, `verified_at`, `sla_tenggat`, `selesai_at` | Index pada `tiket` (unique), `status`, `kategori_id`, `sla_tenggat`, dan komposit `(lat, lng)`. |
+| `laporan_media` | `id`, `laporan_id` (FK), `url` (URL publik Supabase Storage), `jenis` (`awal`, `bukti`) | Minimal 1 foto `awal` saat buat laporan; minimal 1 foto `bukti` saat status menjadi `selesai`. |
+| `status_log` | `id`, `laporan_id` (FK), `user_id` (FK), `status_dari` (nullable), `status_ke`, `catatan` (nullable), `created_at` | *Append-only*: tanpa kolom `updated_at`, tidak ada endpoint/fungsi untuk `update` atau `delete`. |
 | `dukungan` | `id`, `laporan_id` (FK), `user_id` (FK), `created_at` | Unique composite index `(laporan_id, user_id)` untuk mencegah dukungan ganda. |
 
 ---
 
 ## 4. Desain API & Rute Aplikasi
 
-Aplikasi memakai rute web Laravel + Inertia untuk halaman, ditambah endpoint JSON ringan untuk peta, statistik, dan deteksi laporan serupa. Seluruh rute pengubah data dilindungi CSRF dan middleware peran.
-
-### 4.1 Daftar rute
+### 4.1 Daftar rute halaman & API
 
 | Metode & Rute | Peran | Fungsi |
 |---|---|---|
-| `GET /` | Publik | Beranda: ringkasan statistik, tombol Lapor, kolom Lacak, dan laporan selesai terbaru. |
+| `GET /` | Publik | Beranda: ringkasan statistik, CTA Lapor, kolom Lacak, laporan selesai terbaru, label Data Simulasi. |
 | `GET /lacak` | Publik | Halaman pencarian tiket tanpa login. |
-| `GET /laporan/{tiket}` | Publik | Detail laporan publik, linimasa status, dan perbandingan foto *before–after*. |
-| `GET /dashboard` | Publik | Dashboard Publik: peta sebaran, statistik, grafik kategori, dan peringkat kinerja instansi. |
-| `GET /api/publik/peta` | Publik | JSON titik laporan (tiket, kategori, status, koordinat dibulatkan). |
+| `GET /laporan/[tiket]` | Publik | Detail laporan publik, linimasa status, dan perbandingan foto *before–after*. |
+| `GET /dashboard` | Publik | Dashboard Publik: peta sebaran, statistik, grafik kategori, peringkat kinerja instansi, label Data Simulasi. |
+| `GET /api/publik/peta` | Publik | JSON titik laporan (tiket, kategori, status, koordinat dibulatkan 3 desimal). |
 | `GET /api/publik/statistik` | Publik | JSON agregat jumlah per status/kategori, rata-rata waktu penanganan, kinerja instansi. |
-| `GET/POST /daftar`, `/masuk`, `/keluar` | Tamu / Semua | Registrasi Warga, login (dibatasi 5x/menit/IP), dan logout. |
+| `POST /api/auth/register`, `login`, `logout` | Tamu / Semua | Registrasi Warga, login (dibatasi 5x/menit/IP), dan logout (hapus cookie). |
 | `GET /lapor` | Warga | Wizard buat laporan 3 langkah. |
 | `GET /api/laporan/serupa` | Warga | JSON maks. 5 laporan aktif serupa (kategori sama, radius 50m, 30 hari terakhir). |
-| `POST /laporan` | Warga | Simpan laporan baru (maks. 10/hari/akun), kembalikan ke halaman konfirmasi tiket. |
-| `GET /laporan/{tiket}/konfirmasi` | Warga | Halaman konfirmasi nomor tiket besar + tombol salin. |
-| `POST /laporan/{id}/dukung` | Warga | Tambah dukungan pada laporan milik pengguna lain (1x per laporan). |
+| `POST /api/laporan` | Warga | Simpan laporan baru (maks. 10/hari/akun), kembalikan nomor tiket. |
+| `GET /laporan/[tiket]/konfirmasi` | Warga | Halaman konfirmasi nomor tiket besar + tombol salin. |
+| `POST /api/laporan/[id]/dukung` | Warga | Tambah dukungan pada laporan milik pengguna lain (1x per laporan). |
 | `GET /laporan-saya` | Warga | Daftar laporan milik Warga yang sedang login. |
-| `GET /admin/antrean` | Admin | Antrean laporan `diterima` (urut terlama / dukungan terbanyak) & indikator melewati SLA. |
-| `GET /admin/laporan/{id}` | Admin | Detail lengkap laporan (termasuk identitas asli pelapor untuk moderasi). |
-| `POST /admin/laporan/{id}/verifikasi` | Admin | Verifikasi laporan, set `instansi_id` & `prioritas`, hitung `sla_tenggat`. |
-| `POST /admin/laporan/{id}/tolak` | Admin | Tolak laporan dengan alasan wajib. |
+| `GET /admin/antrean` | Admin | Antrean laporan `diterima` (urut terlama / dukungan terbanyak) & indikator SLA. |
+| `GET /admin/laporan/[id]` | Admin | Detail lengkap laporan (termasuk identitas asli pelapor untuk moderasi). |
+| `POST /api/admin/laporan/[id]/verifikasi` | Admin | Verifikasi laporan, set `instansi_id` & `prioritas`, hitung `sla_tenggat`. |
+| `POST /api/admin/laporan/[id]/tolak` | Admin | Tolak laporan dengan alasan wajib. |
 | `GET /petugas/tugas` | Petugas | Daftar tugas khusus instansi Petugas, urut prioritas & tenggat SLA. |
-| `GET /petugas/tugas/{id}` | Petugas | Detail tugas (tanpa identitas asli pelapor). |
-| `POST /petugas/laporan/{id}/proses` | Petugas | Ubah status `diverifikasi` $\rightarrow$ `diproses` + catatan wajib. |
-| `POST /petugas/laporan/{id}/selesai` | Petugas | Ubah status `diproses` $\rightarrow$ `selesai` + catatan & minimal 1 foto bukti wajib. |
+| `GET /petugas/tugas/[id]` | Petugas | Detail tugas (tanpa identitas asli pelapor). |
+| `POST /api/petugas/laporan/[id]/proses` | Petugas | Ubah status `diverifikasi` $\rightarrow$ `diproses` + catatan wajib. |
+| `POST /api/petugas/laporan/[id]/selesai` | Petugas | Ubah status `diproses` $\rightarrow$ `selesai` + catatan & minimal 1 foto bukti wajib. |
 
-### 4.2 Aturan respons API publik (`PublicLaporanResource`)
+### 4.2 Aturan respons API publik (`serializePublicLaporan`)
 
-Setiap data yang dikirim ke halaman publik (`/laporan/{tiket}`, `/api/publik/peta`, `/dashboard`) wajib melewati `PublicLaporanResource`:
-- **Identitas pelapor:** Jika `is_anonim === true`, kirim `nama_pelapor: "Warga Anonim"`. Jika `false`, kirim `nama_pelapor: $this->user->nama`.
-- **Field terlarang:** `email`, `user_id`, `password`, dan data akun lain **tidak pernah** disertakan.
-- **Koordinat publik:** Bulatkan `lat` dan `lng` ke 3 angka di belakang koma (akurasi sekitar $\pm 110$ meter) agar tidak mengungkap alamat rumah pribadi.
-- **Linimasa publik:** Hanya menampilkan `peran` dan `nama_instansi` pelaku perubahan status, bukan nama pribadi staf.
+Setiap data yang dikirim ke halaman atau API publik wajib melewati `serializePublicLaporan`:
+
+* **Identitas pelapor:** Jika `is_anonim === true`, kirim `namaPelapor: "Warga Anonim"`. Jika `false`, kirim `namaPelapor: laporan.user.nama`.
+* **Field terlarang:** `email`, `userId`, `passwordHash`, dan data akun lain **tidak pernah** disertakan.
+* **Koordinat publik:** Bulatkan `lat` dan `lng` ke 3 angka di belakang koma (`Number(val.toFixed(3))`, akurasi $\pm 110$ meter) agar tidak mengungkap alamat rumah pribadi.
+* **Linimasa publik:** Hanya menampilkan `peran` dan `namaInstansi` pelaku perubahan status, bukan nama pribadi staf.
 
 ---
 
@@ -270,98 +273,46 @@ Setiap data yang dikirim ke halaman publik (`/laporan/{tiket}`, `/api/publik/pet
 
 ### 5.1 State machine & SLA (`StatusService`)
 
-Seluruh perubahan status wajib melewati `StatusService::ubah()` untuk menegakkan aturan alur status, *append-only log*, perhitungan SLA, dan kewajiban foto bukti.
+Seluruh perubahan status wajib melewati `ubahStatus()` di `src/services/status.service.ts` menggunakan `prisma.$transaction()`:
 
-```php
-const TRANSISI = [
-    'diterima'     => ['diverifikasi', 'ditolak'],
-    'diverifikasi' => ['diproses'],
-    'diproses'     => ['selesai'],
-];
+```ts
+const TRANSISI: Record<StatusLaporan, StatusLaporan[]> = {
+  diterima: ['diverifikasi', 'ditolak'],
+  diverifikasi: ['diproses'],
+  diproses: ['selesai'],
+  selesai: [],
+  ditolak: [],
+};
 
-const SLA_HARI = [
-    'tinggi' => 3,
-    'sedang' => 7,
-    'rendah' => 14,
-];
-
-public function ubah(
-    Laporan $laporan,
-    string $statusKe,
-    User $pelaku,
-    ?string $catatan = null,
-    ?string $pathFotoBukti = null,
-    ?int $instansiId = null,
-    ?string $prioritas = null
-): void {
-    abort_unless(
-        in_array($statusKe, self::TRANSISI[$laporan->status] ?? [], true),
-        422,
-        'Transisi status tidak valid.'
-    );
-
-    if ($statusKe === 'ditolak') {
-        abort_if(blank($catatan), 422, 'Alasan penolakan wajib diisi.');
-    }
-
-    if ($statusKe === 'diverifikasi') {
-        abort_if(! $instansiId || ! isset(self::SLA_HARI[$prioritas]), 422, 'Instansi dan prioritas wajib dipilih.');
-    }
-
-    if ($statusKe === 'diproses') {
-        abort_if(blank($catatan), 422, 'Catatan mulai penanganan wajib diisi.');
-    }
-
-    if ($statusKe === 'selesai') {
-        abort_if(blank($catatan) || blank($pathFotoBukti), 422, 'Catatan dan foto bukti penyelesaian wajib diisi.');
-    }
-
-    DB::transaction(function () use ($laporan, $statusKe, $pelaku, $catatan, $pathFotoBukti, $instansiId, $prioritas) {
-        StatusLog::create([
-            'laporan_id'  => $laporan->id,
-            'user_id'     => $pelaku->id,
-            'status_dari' => $laporan->status,
-            'status_ke'   => $statusKe,
-            'catatan'     => $catatan,
-        ]);
-
-        $update = ['status' => $statusKe];
-
-        if ($statusKe === 'diverifikasi') {
-            $update['instansi_id'] = $instansiId;
-            $update['prioritas']   = $prioritas;
-            $update['verified_at'] = now();
-            $update['sla_tenggat'] = now()->addDays(self::SLA_HARI[$prioritas]);
-        }
-
-        if ($statusKe === 'selesai') {
-            $update['selesai_at'] = now();
-            LaporanMedia::create([
-                'laporan_id' => $laporan->id,
-                'path'       => $pathFotoBukti,
-                'jenis'      => 'bukti',
-            ]);
-        }
-
-        $laporan->update($update);
-    });
-}
+const SLA_HARI: Record<Prioritas, number> = {
+  tinggi: 3,
+  sedang: 7,
+  rendah: 14,
+};
 ```
+
+* Transisi di luar peta `TRANSISI` langsung ditolak dengan HTTP `422`.
+* `ditolak` wajib menyertakan `catatan` (alasan penolakan).
+* `diverifikasi` wajib menyertakan `instansiId` dan `prioritas`, lalu otomatis mengisi `verifiedAt = new Date()` dan `slaTenggat = addDays(now, SLA_HARI[prioritas])`.
+* `diproses` wajib menyertakan `catatan` mulai penanganan.
+* `selesai` wajib menyertakan `catatan` penyelesaian dan minimal 1 URL foto bukti (`jenis: 'bukti'`), lalu mengisi `selesaiAt = new Date()`.
+* Setiap transisi sah selalu membuat 1 baris baru di `status_log` (*append-only*) di dalam transaksi database yang sama.
 
 ### 5.2 Pembuatan nomor tiket unik
 
-- Format: `LW-YYYYMMDD-XXXX` (contoh: `LW-20261213-4821`).
-- Dibuat di dalam `DB::transaction()` menggunakan angka/karakter acak 4 digit dan dilindungi *unique index* di kolom `laporan.tiket`. Jika terjadi tabrakan (*collision*), ulangi generasi hingga unik.
+* Format: `LW-YYYYMMDD-XXXX` (contoh: `LW-20261214-4821`).
+* Dibuat di dalam transaksi pembuatan laporan dan dilindungi *unique constraint* di kolom `laporan.tiket`. Jika terjadi tabrakan, ulangi generasi hingga unik.
 
 ### 5.3 Deteksi laporan serupa (`DuplicateService`)
 
-- Mencari laporan dengan `kategori_id` sama, `status` dalam `['diterima', 'diverifikasi', 'diproses']`, dibuat dalam 30 hari terakhir (`created_at >= now()->subDays(30)`), dan jarak $\le 50$ meter menggunakan rumus **Haversine** di query SQL.
-- Mengembalikan maksimal 5 laporan terdekat.
+* Mencari laporan dengan `kategori_id` sama, `status` dalam `['diterima', 'diverifikasi', 'diproses']`, dibuat dalam 30 hari terakhir, dan jarak $\le 50$ meter menggunakan rumus **Haversine** (`prisma.$queryRaw`).
+* Mengembalikan maksimal 5 laporan terdekat.
 
-### 5.4 Pemrosesan foto & penghapusan EXIF
+### 5.4 Pemrosesan foto & penghapusan EXIF (`src/lib/image.ts`)
 
-1. **Sisi klien (React):** Validasi format (JPG, PNG, WebP) dan ukuran maks. 5 MB, lalu kompres gambar ke lebar maksimal `1600 px` sebelum dikirim.
-2. **Sisi server (Laravel):** Validasi ulang MIME type, simpan dengan nama file acak (`Str::uuid()`), lalu *re-encode* gambar memakai `Intervention Image` untuk memastikan seluruh metadata EXIF (termasuk GPS foto) terbuang permanen.
+1. **Validasi:** Terima hanya `image/jpeg`, `image/png`, `image/webp` dengan ukuran maks. `5 MB`.
+2. **Kompresi & Hapus EXIF (Server):** Gunakan `sharp(buffer).rotate().resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer()`. Proses *re-encode* dengan `sharp` secara otomatis membuang seluruh metadata EXIF/GPS.
+3. **Upload:** Simpan ke bucket Supabase Storage (`laporwarga-media`) dengan nama file acak (`crypto.randomUUID() + '.webp'`) dan simpan URL publiknya ke tabel `laporan_media`.
 
 ---
 
@@ -369,13 +320,12 @@ public function ubah(
 
 | Aspek Risiko | Mitigasi Implementasi |
 |---|---|
-| **Akses tidak sah (RBAC)** | Middleware `EnsureRole` pada grup rute + *Policy* pada aksi Petugas (`$laporan->instansi_id === $user->instansi_id`). |
-| **Manipulasi riwayat** | `StatusLog` menonaktifkan `update` dan `delete` di level model (`booted()` melempar *exception*), tanpa rute edit/hapus. |
-| **SQL Injection & XSS** | Query memakai Eloquent/parameter binding; React melakukan *escaping* otomatis; dilarang memakai `dangerouslySetInnerHTML`. |
-| **CSRF** | Token CSRF bawaan Laravel & Inertia aktif pada seluruh permintaan `POST/PUT/DELETE`. |
-| **Brute Force & Spam** | `throttle:5,1` pada rute login; validasi maks. 10 laporan per akun Warga per hari di `ReportService`. |
-| **Kebocoran Privasi** | `PublicLaporanResource` terpisah, EXIF dibuang, koordinat publik dibulatkan, `.env` masuk `.gitignore`. |
-| **Mode Debug & HTTPS** | Produksi wajib `APP_ENV=production`, `APP_DEBUG=false`, dan seluruh trafik melalui **HTTPS**. |
+| **Akses tidak sah (RBAC)** | Helper `requireRole(['admin'])` / `requireRole(['petugas'])` di setiap Route Handler + pengecekan `laporan.instansiId === session.instansiId` untuk Petugas. |
+| **Manipulasi riwayat** | Tidak ada rute atau fungsi aplikasi untuk `update`/`delete` pada `status_log`. |
+| **SQL Injection & XSS** | Query melalui Prisma ORM (parameterized); React melakukan *escaping* otomatis; dilarang memakai `dangerouslySetInnerHTML`. |
+| **Session Hijacking** | Cookie sesi memakai flag `HttpOnly`, `Secure` (produksi), `SameSite=Lax`. |
+| **Brute Force & Spam** | Rate limit 5 percobaan login/menit/IP; validasi maks. 10 laporan baru per akun Warga per hari di `ReportService`. |
+| **Kebocoran Privasi** | `serializePublicLaporan` terpisah, EXIF dibuang via `sharp`, koordinat dibulatkan, `.env` masuk `.gitignore`. |
 
 ---
 
@@ -383,34 +333,22 @@ public function ubah(
 
 | Aspek | Ketentuan |
 |---|---|
-| **Target Hosting** | VPS atau platform PaaS PHP + MySQL/PostgreSQL yang aktif 24 jam tanpa *cold start* (hindari *free tier* yang tertidur). |
-| **Protokol** | Wajib **HTTPS** aktif dan dapat diakses publik tanpa login awal. |
-| **Penyimpanan Foto** | Disk lokal persisten (`storage/app/public` dengan `php artisan storage:link`) atau *object storage* S3-kompatibel agar foto tidak hilang saat *redeploy*. |
-| **Perintah Build** | `composer install --no-dev --optimize-autoloader`, `npm ci && npm run build`, `php artisan migrate --force`, `php artisan storage:link`, `php artisan config:cache && php artisan route:cache`. |
-| **Aturan Deploy Awal** | **Deploy pertama wajib dilakukan pada Minggu, 13 Desember 2026**, bukan hari terakhir, agar seluruh pengujian fitur dan unggah foto dilakukan di lingkungan produksi asli. |
+| **Database & Storage** | **Supabase** (1 proyek: PostgreSQL + 1 public bucket `laporwarga-media` untuk foto). |
+| **Hosting Aplikasi** | **Vercel** terhubung langsung ke repositori GitHub (*monorepo*), otomatis **HTTPS**. |
+| **Environment Variables** | `DATABASE_URL` (pooled), `DIRECT_URL` (untuk migrasi Prisma), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`. |
+| **Perintah Build** | `prisma generate && next build` (migrasi dijalankan via `npx prisma migrate deploy` dan *seeder* via `npx prisma db seed`). |
+| **Aturan Deploy Awal** | **Deploy pertama wajib dilakukan pada Senin, 14 Desember 2026**, agar seluruh pengujian fitur dan unggah foto ke Supabase Storage langsung diverifikasi di lingkungan produksi asli. |
 
 ---
 
-## 8. Strategi Pengujian Ringkas
-
-Mengingat waktu efektif 5–6 hari, pengujian difokuskan pada risiko tertinggi terhadap bobot **Fungsionalitas & Kinerja (30%)**:
-
-| Jenis Uji | Cakupan Prioritas | Kriteria Lulus |
-|---|---|---|
-| **Unit Test** | `StatusService` (transisi sah/ilegal, hitung `sla_tenggat`, wajib foto bukti), generator tiket, dan Haversine. | 100% lulus. |
-| **Feature Test** | RBAC (Warga ditolak di `/admin/*`, Petugas instansi lain ditolak), `PublicLaporanResource` menghormati `is_anonim` dan tidak membocorkan email. | 100% lulus. |
-| **Manual E2E (Hosting)** | Alur penuh: Warga Lapor $\rightarrow$ Admin Verifikasi $\rightarrow$ Petugas Proses & Selesai (+ foto bukti) $\rightarrow$ Publik Lacak & Dashboard. | Tanpa *error* 500 atau tombol mati. |
-| **Responsif & Kinerja** | Uji di layar `360 px` (Chrome/Safari mobile) dan Lighthouse Mobile pada Beranda, Lapor, serta Dashboard. | Layout tidak patah; Lighthouse Performance $\ge 80$, Accessibility $\ge 90$. |
-
----
-
-## 9. Hubungan dengan Dokumen Proyek
+## 8. Hubungan dengan Dokumen Proyek
 
 Dokumen ini harus dibaca bersama:
-- **PRD LaporWarga v1.2** (`PRD_LaporWarga_Final.md`) — sumber kebenaran ruang lingkup MVP, peran, dan aturan bisnis.
-- **Design System LaporWarga v1.0** (`Design-System.md`) — acuan visual, komponen kustom, dan standar responsif.
-- **Execution Plan LaporWarga v1.0** (`Execution-Plan.md`) — jadwal harian, data demo (*seeder*), skrip video, dan *checklist* pengumpulan.
+
+* **PRD LaporWarga v1.2** (`PRD_LaporWarga_Final.md`) — sumber kebenaran ruang lingkup MVP, peran, dan aturan bisnis.
+* **Design System LaporWarga v1.0** (`Design-System.md`) — acuan visual, komponen kustom, dan standar responsif.
+* **Execution Plan LaporWarga v1.0** (`Execution-Plan.md`) — jadwal harian, data demo (*seeder*), skrip video, dan *checklist* pengumpulan.
 
 ---
 
-**Akhir dokumen — Technical Specification LaporWarga v1.0**
+**Akhir dokumen — Technical Specification LaporWarga v2.0**
