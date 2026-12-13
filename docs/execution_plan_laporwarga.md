@@ -67,7 +67,7 @@ Bagian ini menjadi acuan kerja tim sekaligus draf langsung untuk `README.md` di 
   git clone <url-repo-monorepo-laporwarga>
   cd laporwarga
   npm install
-  cp .env.example .env
+  cp .env .env
   # Isi DATABASE_URL, DIRECT_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, dan AUTH_SECRET di .env
   npx prisma migrate deploy
   npx prisma db seed

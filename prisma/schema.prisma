@@ -1,0 +1,159 @@
+// Skema LaporWarga — docs/tech_spec_laporwarga.md §3.
+// Kolom memakai camelCase di Prisma dan snake_case di PostgreSQL via @map.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Peran {
+  warga
+  petugas
+  admin
+}
+
+enum StatusLaporan {
+  diterima
+  diverifikasi
+  diproses
+  selesai
+  ditolak
+}
+
+enum Prioritas {
+  rendah
+  sedang
+  tinggi
+}
+
+enum JenisMedia {
+  awal
+  bukti
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  nama         String   @db.VarChar(60)
+  email        String   @unique @db.VarChar(254)
+  passwordHash String   @map("password_hash")
+  peran        Peran    @default(warga)
+  // Wajib terisi untuk peran petugas; dijaga di lapisan aplikasi + seed.
+  instansiId   Int?     @map("instansi_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  instansi  Instansi?   @relation(fields: [instansiId], references: [id])
+  laporan   Laporan[]
+  statusLog StatusLog[]
+  dukungan  Dukungan[]
+
+  @@index([instansiId])
+  @@map("users")
+}
+
+model Instansi {
+  id      Int    @id @default(autoincrement())
+  nama    String @db.VarChar(120)
+  wilayah String @db.VarChar(120)
+
+  users    User[]
+  kategori Kategori[]
+  laporan  Laporan[]
+
+  @@map("instansi")
+}
+
+model Kategori {
+  id         Int    @id @default(autoincrement())
+  nama       String @unique @db.VarChar(60)
+  instansiId Int    @map("instansi_id")
+
+  instansi Instansi  @relation(fields: [instansiId], references: [id])
+  laporan  Laporan[]
+
+  @@index([instansiId])
+  @@map("kategori")
+}
+
+model Laporan {
+  id         Int           @id @default(autoincrement())
+  tiket      String        @unique @db.VarChar(32)
+  userId     Int           @map("user_id")
+  kategoriId Int           @map("kategori_id")
+  instansiId Int?          @map("instansi_id")
+  judul      String        @db.VarChar(100)
+  deskripsi  String        @db.Text
+  lat        Decimal       @db.Decimal(10, 7)
+  lng        Decimal       @db.Decimal(10, 7)
+  alamat     String?       @db.VarChar(200)
+  status     StatusLaporan @default(diterima)
+  prioritas  Prioritas?
+  isAnonim   Boolean       @default(false) @map("is_anonim")
+  verifiedAt DateTime?     @map("verified_at")
+  slaTenggat DateTime?     @map("sla_tenggat")
+  selesaiAt  DateTime?     @map("selesai_at")
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  user      User           @relation(fields: [userId], references: [id])
+  kategori  Kategori       @relation(fields: [kategoriId], references: [id])
+  instansi  Instansi?      @relation(fields: [instansiId], references: [id])
+  media     LaporanMedia[]
+  statusLog StatusLog[]
+  dukungan  Dukungan[]
+
+  @@index([status])
+  @@index([kategoriId])
+  @@index([slaTenggat])
+  @@index([lat, lng])
+  @@index([userId])
+  @@index([instansiId])
+  @@map("laporan")
+}
+
+model LaporanMedia {
+  id        Int        @id @default(autoincrement())
+  laporanId Int        @map("laporan_id")
+  url       String
+  jenis     JenisMedia
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  laporan Laporan @relation(fields: [laporanId], references: [id], onDelete: Cascade)
+
+  @@index([laporanId])
+  @@map("laporan_media")
+}
+
+// Append-only: sengaja tanpa updatedAt. Jangan tulis kode update/delete untuk model ini.
+model StatusLog {
+  id         Int            @id @default(autoincrement())
+  laporanId  Int            @map("laporan_id")
+  userId     Int            @map("user_id")
+  statusDari StatusLaporan? @map("status_dari")
+  statusKe   StatusLaporan  @map("status_ke")
+  catatan    String?        @db.Text
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  laporan Laporan @relation(fields: [laporanId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([laporanId, createdAt])
+  @@map("status_log")
+}
+
+model Dukungan {
+  id        Int      @id @default(autoincrement())
+  laporanId Int      @map("laporan_id")
+  userId    Int      @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  laporan Laporan @relation(fields: [laporanId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@unique([laporanId, userId])
+  @@index([userId])
+  @@map("dukungan")
+}
