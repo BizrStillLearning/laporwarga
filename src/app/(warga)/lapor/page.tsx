@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth";
+import { urutkanKategori } from "@/lib/kategori";
 import { prisma } from "@/lib/prisma";
 import { LaporWizard } from "./LaporWizard";
 
@@ -8,7 +9,7 @@ export const metadata: Metadata = { title: "Buat Laporan" };
 export default async function LaporPage() {
   // Layout sudah memeriksa, tapi page dirender paralel dengan layout: cek ulang di sini.
   const session = await requireRole("warga");
-  const kategori = await prisma.kategori.findMany({ select: { id: true, nama: true }, orderBy: { nama: "asc" } });
+  const kategori = urutkanKategori(await prisma.kategori.findMany({ select: { id: true, nama: true } }));
 
   return (
     <div className="mx-auto max-w-2xl">

@@ -23,6 +23,8 @@ const KATEGORI: { nama: string; instansi: InstansiKey }[] = [
   { nama: "Sampah Menumpuk", instansi: "lh" },
   { nama: "Lampu Jalan Mati", instansi: "hub" },
   { nama: "Fasilitas Umum Rusak", instansi: "pkp" },
+  // Instansi bawaan saja; admin memilih instansi yang tepat saat verifikasi.
+  { nama: "Lainnya", instansi: "pkp" },
 ];
 
 async function main() {
@@ -142,7 +144,11 @@ async function seedLaporanSimulasi(): Promise<number> {
   const warga = await prisma.user.findMany({ where: { peran: "warga" }, select: { id: true } });
   const admin = await prisma.user.findFirstOrThrow({ where: { peran: "admin" }, select: { id: true } });
   const petugas = await prisma.user.findMany({ where: { peran: "petugas" }, select: { id: true, instansiId: true } });
-  const kategori = await prisma.kategori.findMany({ select: { id: true, nama: true, instansiId: true } });
+  // Data simulasi hanya memakai kategori spesifik.
+  const kategori = await prisma.kategori.findMany({
+    where: { nama: { not: "Lainnya" } },
+    select: { id: true, nama: true, instansiId: true },
+  });
 
   const now = Date.now();
   let seq = 9000;

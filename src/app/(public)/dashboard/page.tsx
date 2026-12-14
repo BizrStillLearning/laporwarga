@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BarChart3, Plus } from "lucide-react";
+import { urutkanKategori } from "@/lib/kategori";
 import { prisma } from "@/lib/prisma";
 import { formatDurasiJam } from "@/lib/format";
 import { buttonClass } from "@/components/ui/Button";
@@ -23,7 +24,7 @@ export default async function DashboardPage() {
   const [stat, titik, kategori] = await Promise.all([
     getStatistikPublik(),
     getTitikPeta(),
-    prisma.kategori.findMany({ select: { id: true, nama: true }, orderBy: { nama: "asc" } }),
+    prisma.kategori.findMany({ select: { id: true, nama: true } }).then(urutkanKategori),
   ]);
 
   const header = (
