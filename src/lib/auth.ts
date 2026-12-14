@@ -81,6 +81,24 @@ export async function requireRole(...roles: Peran[]): Promise<Session> {
   return session;
 }
 
+/**
+ * Untuk Route Handler: kembalikan `{ session }` atau `{ response }` JSON 401/403 (tanpa redirect).
+ * Pakai: `const auth = await requireApiRole("warga"); if ("response" in auth) return auth.response;`
+ */
+export async function requireApiRole(
+  ...roles: Peran[]
+): Promise<{ session: Session } | { response: Response }> {
+  const session = await getSession();
+  if (!session) {
+    return { response: Response.json({ error: "Silakan masuk terlebih dahulu." }, { status: 401 }) };
+  }
+  const instansiHilang = session.peran === "petugas" && session.instansiId === null;
+  if ((roles.length > 0 && !roles.includes(session.peran)) || instansiHilang) {
+    return { response: Response.json({ error: "Akun ini tidak memiliki akses." }, { status: 403 }) };
+  }
+  return { session };
+}
+
 /** Halaman beranda per peran setelah login. */
 export function homeForRole(peran: Peran): string {
   if (peran === "admin") return "/admin/antrean";
