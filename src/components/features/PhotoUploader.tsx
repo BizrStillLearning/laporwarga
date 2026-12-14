@@ -2,11 +2,15 @@
 
 import { useId, useRef, useState } from "react";
 import { AlertCircle, ImagePlus, Loader2, X } from "lucide-react";
-import { FOTO_MIME, MAX_FOTO, MAX_FOTO_BYTES } from "@/lib/validation/laporan";
+import { FOTO_MIME, MAX_FOTO } from "@/lib/validation/laporan";
 
 export type Photo = { id: string; file: File; url: string };
 
 const MAX_SISI = 1600;
+/** Batas hasil kompresi per foto: 3 x 1,4 MB + field teks tetap di bawah 4,5 MB (batas body Vercel). */
+const MAX_HASIL_BYTES = 1.4 * 1024 * 1024;
+/** Batas file mentah dari kamera sebelum dikompresi; server tetap membatasi 5 MB setelah kompresi. */
+const MAX_MENTAH_BYTES = 25 * 1024 * 1024;
 
 /**
  * Perkecil di browser sebelum unggah agar 3 foto muat di batas body request Vercel (4,5 MB).
@@ -20,15 +24,22 @@ async function compress(file: File): Promise<File> {
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  const toBlob = (type: string) =>
-    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.82));
-  // Browser lama yang tidak bisa encode WebP mengembalikan PNG; pakai JPEG agar tetap kecil.
-  let blob = await toBlob("image/webp");
-  if (!blob || blob.type !== "image/webp") blob = await toBlob("image/jpeg");
+  const toBlob = (type: string, quality: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+  const encode = async (quality: number) => {
+    // Browser lama yang tidak bisa encode WebP mengembalikan PNG; pakai JPEG agar tetap kecil.
+    const webp = await toBlob("image/webp", quality);
+    return webp?.type === "image/webp" ? webp : toBlob("image/jpeg", quality);
+  };
+  let blob = await encode(0.82);
+  if (blob && blob.size > MAX_HASIL_BYTES) blob = await encode(0.6);
   if (!blob) throw new Error("encode gagal");
+  if (blob.size > MAX_HASIL_BYTES) throw new TerlaluBesar();
   const ext = blob.type === "image/webp" ? "webp" : "jpg";
   return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.${ext}`, { type: blob.type });
 }
+
+class TerlaluBesar extends Error {}
 
 /** Pemilik state `photos` bertanggung jawab me-revoke object URL saat selesai. */
 export function PhotoUploader({
@@ -62,15 +73,19 @@ export function PhotoUploader({
         masalah.push(`"${file.name}" bukan JPG, PNG, atau WebP.`);
         continue;
       }
-      if (file.size > MAX_FOTO_BYTES) {
-        masalah.push(`"${file.name}" lebih dari 5 MB.`);
+      if (file.size > MAX_MENTAH_BYTES) {
+        masalah.push(`"${file.name}" terlalu besar.`);
         continue;
       }
       try {
         const small = await compress(file);
         added.push({ id: crypto.randomUUID(), file: small, url: URL.createObjectURL(small) });
-      } catch {
-        masalah.push(`"${file.name}" tidak dapat dibaca.`);
+      } catch (e) {
+        masalah.push(
+          e instanceof TerlaluBesar
+            ? `"${file.name}" masih terlalu besar setelah diperkecil. Coba foto lain.`
+            : `"${file.name}" tidak dapat dibaca.`,
+        );
       }
     }
     setBusy(false);
@@ -97,7 +112,7 @@ export function PhotoUploader({
           {photos.length}/{MAX_FOTO} foto
         </span>
       </div>
-      <p className="mt-0.5 text-xs text-ink-muted">JPG, PNG, atau WebP, maksimal 5 MB per foto. Data lokasi di foto dihapus otomatis.</p>
+      <p className="mt-0.5 text-xs text-ink-muted">JPG, PNG, atau WebP. Foto diperkecil otomatis sebelum diunggah. Data lokasi di foto dihapus otomatis.</p>
 
       <ul className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
         {photos.map((p, i) => (

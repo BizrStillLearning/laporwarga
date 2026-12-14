@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 @layer base {
+  /* Font di-bundle lewat @fontsource-variable (diimpor di layout.tsx), tanpa fetch Google Fonts saat build. */
+  :root {
+    --font-heading: "Plus Jakarta Sans Variable";
+    --font-body: "Inter Variable";
+  }
   html {
     -webkit-text-size-adjust: 100%;
   }
