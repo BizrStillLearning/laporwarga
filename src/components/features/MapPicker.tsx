@@ -36,7 +36,8 @@ export default function MapPicker({
   onChange,
 }: {
   value: LatLng | null;
-  onChange: (v: LatLng) => void;
+  /** Tanpa onChange, peta hanya-baca (tidak bisa klik/geser pin). */
+  onChange?: (v: LatLng) => void;
 }) {
   return (
     <MapContainer
@@ -50,17 +51,17 @@ export default function MapPicker({
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      <ClickHandler onChange={onChange} />
+      {onChange && <ClickHandler onChange={onChange} />}
       <FollowValue value={value} />
       {value && (
         <Marker
           position={value}
           icon={pin}
-          draggable
+          draggable={!!onChange}
           eventHandlers={{
             dragend: (e) => {
               const p = (e.target as L.Marker).getLatLng();
-              onChange({ lat: p.lat, lng: p.lng });
+              onChange?.({ lat: p.lat, lng: p.lng });
             },
           }}
         />

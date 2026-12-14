@@ -35,10 +35,12 @@ export function PhotoUploader({
   photos,
   onChange,
   error,
+  label = "Foto kondisi fasilitas",
 }: {
   photos: Photo[];
   onChange: (next: Photo[]) => void;
   error?: string;
+  label?: string;
 }) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -89,7 +91,7 @@ export function PhotoUploader({
     <div>
       <div className="flex items-baseline justify-between gap-2">
         <label htmlFor={inputId} className="text-sm font-medium text-ink">
-          Foto kondisi fasilitas
+          {label}
         </label>
         <span className="text-xs tabular-nums text-ink-muted">
           {photos.length}/{MAX_FOTO} foto
