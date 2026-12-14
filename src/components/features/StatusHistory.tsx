@@ -1,4 +1,4 @@
-import type { Peran, StatusLaporan } from "@prisma/client";
+import type { StatusLaporan } from "@prisma/client";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatTanggalJam } from "@/lib/format";
 
@@ -6,17 +6,13 @@ export type HistoryItem = {
   id: number;
   statusKe: StatusLaporan;
   catatan: string | null;
-  createdAt: Date;
+  createdAt: Date | string;
   /** Label peran yang sudah aman ditampilkan, mis. "Admin" atau "Petugas · Dinas PU". */
   aktor: string;
 };
 
 /** Label pelaku riwayat berbasis peran saja: tidak pernah nama pribadi. */
-export function labelAktor(peran: Peran, instansi?: string | null): string {
-  if (peran === "admin") return "Admin";
-  if (peran === "petugas") return instansi ? `Petugas · ${instansi}` : "Petugas";
-  return "Pelapor";
-}
+export { labelPublikAktor as labelAktor } from "@/lib/serializers/public-laporan";
 
 export function StatusHistory({ items }: { items: HistoryItem[] }) {
   return (

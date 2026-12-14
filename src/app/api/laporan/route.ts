@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiRole } from "@/lib/auth";
+import { revalidatePublik } from "@/lib/api";
 import { ImageValidationError } from "@/lib/image";
 import { ServiceError, createLaporan } from "@/services/report.service";
 
@@ -12,6 +13,7 @@ export async function POST(request: Request) {
 
   try {
     const { tiket } = await createLaporan(auth.session.userId, form);
+    revalidatePublik();
     return NextResponse.json({ tiket }, { status: 201 });
   } catch (err) {
     if (err instanceof ServiceError) {

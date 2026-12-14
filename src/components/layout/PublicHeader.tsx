@@ -17,6 +17,13 @@ const NAV = [
 
 type HeaderUser = Pick<Session, "nama" | "peran"> | null;
 
+// Tautan akun per peran: Warga ke daftar laporannya, staf kembali ke panel masing-masing.
+const AKUN_LINK = {
+  warga: { href: "/laporan-saya", label: "Laporan Saya" },
+  admin: { href: "/admin/antrean", label: "Panel Admin" },
+  petugas: { href: "/petugas/tugas", label: "Panel Petugas" },
+} as const;
+
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
@@ -57,12 +64,10 @@ export function PublicHeader({ user }: { user: HeaderUser }) {
         <div className="ml-auto hidden items-center gap-2 md:flex">
           {user ? (
             <>
-              {isWarga && (
-                <Link href="/laporan-saya" className={buttonClass("ghost", "sm")}>
-                  <FileText className="h-4 w-4" strokeWidth={1.75} aria-hidden />
-                  Laporan Saya
-                </Link>
-              )}
+              <Link href={AKUN_LINK[user.peran].href} className={buttonClass("ghost", "sm")}>
+                <FileText className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                {AKUN_LINK[user.peran].label}
+              </Link>
               <span className="flex items-center gap-1.5 px-2 text-sm text-ink-muted">
                 <UserRound className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                 <span className="max-w-[140px] truncate">{user.nama}</span>
@@ -128,12 +133,12 @@ export function PublicHeader({ user }: { user: HeaderUser }) {
                 {item.label}
               </Link>
             ))}
-            {isWarga && (
+            {user && (
               <Link
-                href="/laporan-saya"
+                href={AKUN_LINK[user.peran].href}
                 className="flex min-h-[44px] items-center rounded-btn px-3 text-base font-medium text-ink hover:bg-surface-subtle"
               >
-                Laporan Saya
+                {AKUN_LINK[user.peran].label}
               </Link>
             )}
           </nav>

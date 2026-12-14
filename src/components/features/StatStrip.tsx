@@ -1,5 +1,5 @@
 /** Strip metrik ringkas (bukan kumpulan kartu): angka tabular + label pendek. */
-export function StatStrip({ items }: { items: { label: string; value: number; tone?: "default" | "danger" }[] }) {
+export function StatStrip({ items }: { items: { label: string; value: number | string; tone?: "default" | "danger" }[] }) {
   return (
     // gap-px di atas latar border = garis pemisah tipis di semua breakpoint.
     <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-flow-col lg:grid-cols-none lg:auto-cols-fr">
@@ -11,7 +11,7 @@ export function StatStrip({ items }: { items: { label: string; value: number; to
           <dt className="text-xs text-ink-muted">{item.label}</dt>
           <dd
             className={`mt-0.5 font-heading text-xl font-semibold tabular-nums ${
-              item.tone === "danger" && item.value > 0 ? "text-danger" : "text-ink"
+              item.tone === "danger" && Number(item.value) > 0 ? "text-danger" : "text-ink"
             }`}
           >
             {item.value}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiRole } from "@/lib/auth";
-import { errorJson, invalidJson, notFoundJson, parseId } from "@/lib/api";
+import { errorJson, invalidJson, notFoundJson, parseId, revalidatePublik } from "@/lib/api";
 import { deleteUploadedImages, processAndUploadImages } from "@/lib/image";
 import { MAX_FOTO } from "@/lib/validation/laporan";
 import { catatanSchema } from "@/lib/validation/status";
@@ -40,6 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       aktor: auth.session,
       input: { ke: "selesai", catatan: parsed.data.catatan, fotoBuktiUrls: images.map((i) => i.url) },
     });
+    revalidatePublik();
     return NextResponse.json(result);
   } catch (err) {
     await deleteUploadedImages(images);

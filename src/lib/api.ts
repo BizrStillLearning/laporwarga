@@ -1,6 +1,8 @@
 import "server-only";
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import type { z } from "zod";
+import { PUBLIK_TAG } from "@/services/public.service";
 import { StatusError } from "@/services/status.service";
 import { ImageValidationError } from "./image";
 import { toFieldErrors } from "./validation/auth";
@@ -29,3 +31,6 @@ export function errorJson(err: unknown, konteks: string) {
   console.error(konteks, err);
   return NextResponse.json({ error: "Perubahan belum tersimpan karena gangguan sistem. Coba lagi." }, { status: 500 });
 }
+
+/** Segarkan statistik/peta publik setelah data laporan berubah. */
+export const revalidatePublik = () => revalidateTag(PUBLIK_TAG);

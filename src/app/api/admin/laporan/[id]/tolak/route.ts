@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiRole } from "@/lib/auth";
-import { errorJson, invalidJson, notFoundJson, parseId } from "@/lib/api";
+import { errorJson, invalidJson, notFoundJson, parseId, revalidatePublik } from "@/lib/api";
 import { tolakSchema } from "@/lib/validation/status";
 import { ubahStatus } from "@/services/status.service";
 
@@ -19,6 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       aktor: auth.session,
       input: { ke: "ditolak", catatan: parsed.data.alasan },
     });
+    revalidatePublik();
     return NextResponse.json(result);
   } catch (err) {
     return errorJson(err, "tolak gagal");
